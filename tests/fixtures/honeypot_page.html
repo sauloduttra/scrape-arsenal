@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <!-- Legitimate visible link -->
+  <a href="/about">About us</a>
+
+  <!-- Trap 1: display:none -->
+  <a href="/trap-1" style="display: none;">don't click</a>
+
+  <!-- Trap 2: opacity:0 -->
+  <a href="/trap-2" style="opacity: 0;">invisible link</a>
+
+  <!-- Trap 3: off-screen position -->
+  <a href="/trap-3" style="position: absolute; left: -9999px;">also invisible</a>
+
+  <!-- Trap 4: white text on white background -->
+  <a href="/trap-4" style="color: #ffffff; background-color: white;">camouflaged</a>
+
+  <!-- Trap 5: zero-height -->
+  <div style="height: 0px; overflow: hidden;">
+    <a href="/trap-5">crushed</a>
+  </div>
+
+  <!-- Honeypot form field with revealing name -->
+  <form>
+    <input name="email" type="text">
+    <input name="honeypot" type="text" style="display: none;">
+    <input name="real-name-do-not-fill" type="text">
+    <input name="message" type="text">
+  </form>
+</body>
+</html>

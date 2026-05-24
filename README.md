@@ -1,11 +1,11 @@
 # scrape-arsenal
 
-Five **advanced web-scraping techniques** most tutorials never get to.
+**Nine** advanced web-scraping techniques most tutorials never get to.
 Battle-tested patterns from production crawlers and bug bounty work,
 implemented as small focused modules with tests.
 
 ```
-$ pytest tests/                    ->  31 passed in 0.21s
+$ pytest tests/                    ->  77 passed in 0.29s
 
 $ python -m arsenal https://en.wikipedia.org/wiki/Python_(programming_language)
   HTTP 200    253,492 bytes
@@ -182,21 +182,153 @@ State persists across process restarts (cache dir is just a JSON index
 
 ---
 
-## Tests (31/31 passing in 0.21s)
+# v0.2.0 — production hardening
+
+Four modules added in v0.2.0 cover what separates a "works on my machine"
+scraper from one that survives in production:
+
+### 6. HAR file replay — `arsenal.har_replay`
+
+Record a real human session in DevTools (File -> Save all as HAR), then
+replay it byte-for-byte in Python with optional timing-jitter.  Useful
+when:
+
+- the target uses behavioral analytics (timings + asset-load order count)
+- session has dynamic CSRF / anti-replay tokens (baked into the HAR)
+- you need to reproduce a one-off authenticated flow without writing
+  bespoke auth code
+
+```python
+from arsenal import parse_har, replay_har, diff_replay
+
+entries = parse_har("session.har")           # 1.2 spec compatible
+results = replay_har(entries, respect_timing=True, jitter=0.10)
+print(diff_replay(results))                  # {"matched_status": 47, "mismatch": 0, ...}
+```
+
+### 7. Honeypot detector — `arsenal.honeypot`
+
+Sites plant invisible `<a>` and `<input>` elements as traps.  Any
+scraper that follows or fills them flags the session as a bot.  The
+module scans the DOM for the most common signals:
+
+- `display:none`, `visibility:hidden`, `opacity:0`
+- Off-screen positioning (`left:-9999px`)
+- Color identical to background (white on white, etc.)
+- Zero font-size / height / width
+- `aria-hidden=true` on interactive tags
+- Input names matching honeypot patterns (`honeypot`, `trap`, `real-name-do-not-fill`)
+
+```python
+from arsenal import detect_honeypots, is_safe_link
+
+suspects = detect_honeypots(html)
+for s in suspects:
+    print(s.tag, s.href, s.reasons)
+# a /trap-1 ['display:none']
+# a /trap-4 ['color-equals-background']
+# input honeypot ['display:none', "input-name='honeypot'"]
+```
+
+Or inline in an existing crawler:
+
+```python
+for a in tree.xpath('//a[@href]'):
+    if is_safe_link(a):
+        crawl(a.get("href"))
+```
+
+### 8. Fingerprint coherence validator — `arsenal.fingerprint`
+
+Modern bot detection scores on consistency across three layers:
+**transport** (TLS JA3/JA4, HTTP/2 frame order), **browser surface**
+(User-Agent, Sec-CH-UA hints, timezone), and **session/behavior**
+(cookies, pacing, asset loading).  A mismatch on any layer flags the
+session regardless of IP.
+
+This module catches **config-level** mismatches before you send any
+requests — UA family vs declared TLS impersonation, Sec-CH-UA hints vs
+UA, timezone vs proxy country, Accept-Language region vs proxy country.
+
+```python
+from arsenal import FingerprintProfile, check_coherence
+
+p = FingerprintProfile(
+    user_agent="Mozilla/5.0 ... Chrome/120 ...",
+    tls_impersonation="firefox118",        # WRONG -- UA says Chrome
+    sec_ch_ua_platform='"Windows"',
+    timezone="Europe/Moscow",
+    proxy_country="US",                    # WRONG -- Moscow vs US
+)
+for issue in check_coherence(p):
+    print(issue)
+# transport-vs-browser: UA = 'chrome' but TLS impersonation = 'firefox'
+# timezone-vs-proxy: timezone = 'Europe/Moscow' but proxy country = 'US' (US typically uses ...)
+```
+
+### 9. Observability primitives — `arsenal.observability`
+
+The scraper that survives in production isn't the cleverest — it's the
+one with **categorized error counters** when something breaks.  This
+module gives you a vocabulary:
+
+- `classify(resp)`: maps an HTTP response to one of `ok` / `rate-limit`
+  / `cloudflare` / `captcha` / `behavior-challenge` / `forbidden` /
+  `not-found` / `server-error` / `network` etc.  Scans both status code
+  AND body markers (Cloudflare 200-with-challenge, reCAPTCHA script,
+  Akamai `_abck`, DataDome JS, etc.).
+- `ScrapeLogger`: per-request event log + by-class counters + p50/p95/p99
+  latency tracking, ready to ship to your log pipeline as JSON.
+- `SessionLifetime`: per-fingerprint session-survival tracker — how
+  many OK responses before the first challenge?  The metric that tells
+  you which profile is actually working.
+
+```python
+from arsenal import ScrapeLogger, SessionLifetime
+import time, requests
+
+logger, lifetimes = ScrapeLogger(), SessionLifetime()
+for url in urls:
+    t0 = time.perf_counter()
+    r = requests.get(url, headers=...)
+    ev = logger.record(r, elapsed_ms=(time.perf_counter()-t0)*1000,
+                       profile_id="chrome120-us-proxy-1")
+    lifetimes.feed(ev)
+
+print(logger.summary())
+# {"total": 1000, "by_class": {"ok": 873, "rate-limit": 91, "cloudflare": 36},
+#  "latency_ms": {"p50": 248, "p95": 1812, "p99": 4200}, "ok_rate": 0.873}
+
+print(lifetimes.report())
+# {"chrome120-us-proxy-1": {"ok_before_first_block": 47, "still_alive": False}, ...}
+```
+
+---
+
+## Tests (77/77 passing in 0.29s)
 
 ```
-tests/test_structured.py     - 12 tests covering JSON-LD recursion,
-                                microdata nesting, RDFa scoping, repeated
-                                itemprops, special tag value attrs
-tests/test_bloom.py          -  8 tests including FPR-matches-target sanity,
-                                10M-item size check, serialization roundtrip,
-                                len() estimator accuracy
-tests/test_sitemap_and_graphql.py  -  9 tests with mocked HTTP for
-                                sitemap-index recursion, dedup, Apollo
-                                config detection, default-path fallback
-tests/test_conditional.py    -  5 tests for fresh / 304-cached / no-
-                                validator paths, header round-trip,
-                                cross-session persistence
+tests/test_structured.py        - 12 tests  JSON-LD recursion, microdata
+                                            nesting, RDFa, repeated
+                                            itemprops, special tag attrs
+tests/test_bloom.py             -  8 tests  FPR-matches-target, 10M-item
+                                            size, serialization roundtrip,
+                                            len() estimator
+tests/test_sitemap_and_graphql.py -  6 tests  mocked HTTP for index recursion,
+                                              Apollo detection, default-path
+                                              fallback (+ robots.txt parse)
+tests/test_conditional.py       -  5 tests  fresh / 304 / no-validators /
+                                            persistence across runs
+tests/test_har_replay.py        - 10 tests  HAR parse, replay order, skip
+                                            filter, error handling, diff
+tests/test_honeypot.py          - 10 tests  display:none, off-screen,
+                                            color==bg, aria-hidden,
+                                            named-input trap detection
+tests/test_fingerprint.py       - 11 tests  UA-vs-TLS-family, version skew,
+                                            Sec-CH-UA mismatch, platform,
+                                            mobile, timezone, language
+tests/test_observability.py     - 15 tests  classify() taxonomy, percentile
+                                            tracking, session lifetime
 ```
 
 All tests are hermetic — no live HTTP, fixtures in `tests/fixtures/`.
@@ -205,15 +337,22 @@ All tests are hermetic — no live HTTP, fixtures in `tests/fixtures/`.
 
 ```
 arsenal/
+  # v0.1.0 - extraction and crawl efficiency
   structured.py     - JSON-LD + microdata + RDFa harvester
   sitemap.py        - sitemap.xml deep crawler (with index recursion)
   graphql.py        - GraphQL endpoint discovery + introspection
   bloom.py          - Bloom filter for URL dedup at scale
   conditional.py    - HTTP ETag / If-Modified-Since cache
   cli.py            - `python -m arsenal <url>` unified detector
+
+  # v0.2.0 - production hardening (evasion + observability)
+  har_replay.py     - parse + replay a real browser session from a HAR
+  honeypot.py       - detect invisible / trap elements before clicking
+  fingerprint.py    - three-layer fingerprint coherence validator
+  observability.py  - structured error classification + session lifetime
 tests/
-  fixtures/         - static HTML and XML test inputs
-  test_*.py         - 31 tests, all hermetic
+  fixtures/         - static HTML, XML and HAR test inputs
+  test_*.py         - 77 tests, all hermetic
 ```
 
 ## Install + run
@@ -228,15 +367,17 @@ python -m arsenal https://example.com/ --gql-introspect
 
 ## Roadmap
 
-- **v0.2.0 — Streaming HTML parser** for huge documents (`lxml.iterparse`
-  + low-level callbacks, processes GB-scale pages without OOM)
-- **v0.2.0 alt — JA3/JA4 fingerprint analyzer** that compares the local
-  Python TLS handshake against Chrome's, with `curl_cffi` impersonation
-  examples
-- **v0.3.0 — CDP direct client** — talk to Chrome DevTools Protocol over
-  WebSocket without Playwright/Selenium, for lower-level browser control
+- **v0.3.0 — ScrapeGraphAI wrapper** — semantic extraction with an LLM
+  instead of CSS/XPath; resilient to layout changes
 - **v0.3.0 alt — WebSocket scraping toolkit** — protocol replay + JSON
   message demuxing for sites that stream data via WS
+- **v0.3.0 — `curl_cffi` Chrome impersonation profile factory** —
+  pre-built `FingerprintProfile` constructors that pair declared UA
+  with the matching TLS handshake automatically
+- **v0.4.0 — CDP direct client** — talk to Chrome DevTools Protocol over
+  WebSocket without Playwright/Selenium, for lower-level browser control
+- **v0.4.0 alt — Distributed crawler frontier** — Redis-Streams backed
+  workers with dead-letter retry + per-worker fingerprint isolation
 
 ## References
 
