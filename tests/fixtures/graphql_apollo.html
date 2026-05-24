@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head><title>Apollo App</title></head>
+<body>
+<script>
+  // Simulated bundled Apollo Client config
+  const client = new ApolloClient({
+    uri: "https://api.example.com/graphql",
+    cache: new InMemoryCache()
+  });
+  const wsLink = new WebSocketLink({ uri: "wss://api.example.com/graphql" });
+</script>
+<script src="https://cdn.example.com/bundle.js"></script>
+</body>
+</html>

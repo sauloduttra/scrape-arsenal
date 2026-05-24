@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Product</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org/",
+    "@type": "Product",
+    "name": "Mechanical Keyboard",
+    "image": "https://example.com/kbd.jpg",
+    "brand": {"@type": "Brand", "name": "Keychron"},
+    "offers": {
+      "@type": "Offer",
+      "price": "129.99",
+      "priceCurrency": "USD",
+      "availability": "https://schema.org/InStock"
+    },
+    "aggregateRating": {
+      "@type": "AggregateRating",
+      "ratingValue": "4.6",
+      "reviewCount": "823"
+    }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {"@type": "WebPage", "name": "Product Page"},
+      {"@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home"},
+        {"@type": "ListItem", "position": 2, "name": "Keyboards"}
+      ]}
+    ]
+  }
+  </script>
+</head>
+<body>
+  <h1>Mechanical Keyboard</h1>
+</body>
+</html>
